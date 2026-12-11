@@ -66,3 +66,42 @@ def setup_sms_routes(app, bot, db_path, admin_id, change_balance_fn):
 
     app.router.add_post("/sms", handler)
     app.router.add_get("/sms", handler)
+
+    async def pay_page_handler(request):
+        tx_id = request.match_info.get("tx_id", "")
+        if not tx_id.isdigit():
+            return web.Response(text="تراکنش نامعتبر است", status=404)
+        conn = sqlite3.connect(db_path)
+        row = conn.execute("SELECT amount, receipt_file_id, status FROM deposits WHERE id=?", (int(tx_id),)).fetchone()
+        c_num = conn.execute("SELECT value FROM settings WHERE key='card_number'").fetchone()
+        c_own = conn.execute("SELECT value FROM settings WHERE key='card_holder'").fetchone()
+        conn.close()
+        if not row or not str(row[1]).startswith("AUTO_SMS:"):
+            return web.Response(text="فاکتور یافت نشد", status=404)
+        exact_toman = int(str(row[1]).split(":")[1])
+        rial_raw = exact_toman * 10
+        card_raw = (c_num[0] if c_num else "6037000000000000").replace(" ", "").replace("-", "")
+        card_fmt = " ".join([card_raw[i:i+4] for i in range(0, len(card_raw), 4)])
+        owner = c_own[0] if c_own else "مدیریت"
+        html = PAY_PAGE.format(
+            amount_fmt=f"{rial_raw:,}",
+            amount_raw=str(rial_raw),
+            card_fmt=card_fmt,
+            card_raw=card_raw,
+            owner=owner,
+            tx_id=tx_id
+        )
+        return web.Response(text=html, content_type="text/html")
+
+    async def pay_status_handler(request):
+        tx_id = request.match_info.get("tx_id", "")
+        if not tx_id.isdigit():
+            return web.json_response({"paid": False})
+        conn = sqlite3.connect(db_path)
+        row = conn.execute("SELECT status FROM deposits WHERE id=?", (int(tx_id),)).fetchone()
+        conn.close()
+        return web.json_response({"paid": bool(row and row[0] == "approved")})
+
+    app.router.add_get("/pay/{tx_id}", pay_page_handler)
+    app.router.add_get("/pay_status/{tx_id}", pay_status_handler)
+
