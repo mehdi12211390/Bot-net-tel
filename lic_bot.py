@@ -553,30 +553,37 @@ async def cb_wallet_pay_c2c(call: CallbackQuery, state: FSMContext):
 
     card_num = get_setting("card_number", "6037000000000000")
     card_holder = get_setting("card_holder", "تنظیم نشده")
-    exact_amt = amount + random.randint(111, 989)
+    exact_amt = amount + random.randint(111, 909)
     rial_amount = exact_amt * 10
     conn_s = sqlite3.connect(DB_PATH)
-    conn_s.execute("INSERT INTO deposits (user_id, username, amount, receipt_file_id, status, created_at) VALUES (?, ?, ?, ?, 'pending', ?)", (call.from_user.id, str(call.from_user.username or call.from_user.id), amount, f"AUTO_SMS:{exact_amt}", int(time.time())))
+    cur_s = conn_s.execute(
+        "INSERT INTO deposits (user_id, username, amount, receipt_file_id, status, created_at) VALUES (?, ?, ?, ?, 'pending', ?)",
+        (call.from_user.id, str(call.from_user.username or call.from_user.id), amount, f"AUTO_SMS:{exact_amt}", int(time.time()))
+    )
+    tx_id = cur_s.lastrowid
     conn_s.commit()
     conn_s.close()
 
-    await state.set_state(BotFSM.wallet_wait_receipt)
-    kb = InlineKeyboardMarkup(inline_keyboard=[
-        [
-            InlineKeyboardButton(text="📋 کپی مبلغ (ریال)", callback_data=f"cp_rial:{rial_amount}"),
-            InlineKeyboardButton(text="📋 کپی شماره کارت", callback_data="cp_card")
-        ],
-        [InlineKeyboardButton(text="❌ انصراف", callback_data="back_home")]
+    pay_url = get_cf_pay_url(tx_id)
+    await state.clear()
+    btns = []
+    if pay_url:
+        btns.append([InlineKeyboardButton(text="💳 ورود به صفحه پرداخت کارت‌به‌کارت", url=pay_url)])
+    btns.append([
+        InlineKeyboardButton(text="📋 کپی مبلغ (ریال)", callback_data=f"cp_rial:{rial_amount}"),
+        InlineKeyboardButton(text="📋 کپی شماره کارت", callback_data="cp_card")
     ])
+    btns.append([InlineKeyboardButton(text="🏠 بازگشت به منوی اصلی", callback_data="back_home")])
+    kb = InlineKeyboardMarkup(inline_keyboard=btns)
     await clean_replace(
         call,
-        f"💳 <b>اطلاعات واریز</b>\n"
-        f"➖ ➖ ➖ ➖ ➖ ➖ ➖\n"
-        f"💸 <b>مبلغ قابل پرداخت:</b> <b>{amount:,} تومان</b> (<code>{rial_amount:,}</code> ریال)\n\n"
-        f"👇 <b>شماره کارت (جهت کپی لمس کنید):</b>\n"
-        f"<code>{card_num}</code>\n\n"
+        f"💳 <b>فاکتور پرداخت کارت‌به‌کارت #{tx_id}</b>\n"
+        f"➖ ➖ ➖ ➖ ➖\n"
+        f"💰 <b>مبلغ دقیق واریز:</b> <code>{rial_amount:,}</code> ریال ({exact_amt:,} تومان)\n"
+        f"⚠️ <i>مبلغ را دقیقاً به ریال و بدون گرد کردن واریز کنید.</i>\n\n"
+        f"💳 <b>شماره کارت:</b> <code>{card_num}</code>\n"
         f"👤 <b>به نام:</b> {card_holder}\n\n"
-        f"📸 لطفاً پس از واریز، <b>عکس رسید</b> را همین‌جا ارسال کنید:",
+        f"⚡ <b>تأیید کاملاً خودکار است؛ نیازی به ارسال رسید نیست.</b>",
         reply_markup=kb
     )
 
