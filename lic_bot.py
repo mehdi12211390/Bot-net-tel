@@ -544,6 +544,12 @@ async def handle_wallet_amount(message: Message, state: FSMContext):
     )
 
 @dp.callback_query(F.data == "wallet_pay_c2c")
+def get_cf_pay_url(tx_id):
+    import subprocess, re
+    out = subprocess.getoutput("journalctl -u cf_sms -n 40 --no-pager")
+    m = re.findall(r"https://[-a-zA-Z0-9.]+trycloudflare\\.com", out)
+    return f"{m[-1]}/pay/{tx_id}" if m else ""
+
 async def cb_wallet_pay_c2c(call: CallbackQuery, state: FSMContext):
     data = await state.get_data()
     amount = data.get("dep_amount", 0)
