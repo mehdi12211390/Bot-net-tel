@@ -1,5 +1,3 @@
-import random, sms_auto
-from aiohttp import web
 from aiogram.client.session.middlewares.base import BaseRequestMiddleware
 import aiohttp
 import base64
@@ -543,12 +541,6 @@ async def handle_wallet_amount(message: Message, state: FSMContext):
         reply_markup=kb
     )
 
-def get_cf_pay_url(tx_id):
-    import subprocess, re
-    out = subprocess.getoutput("journalctl -u cf_sms -n 40 --no-pager")
-    m = re.findall(r"https://[-a-zA-Z0-9.]+trycloudflare\.com", out)
-    return f"{m[-1]}/pay/{tx_id}" if m else ""
-
 @dp.callback_query(F.data == "wallet_pay_c2c")
 async def cb_wallet_pay_c2c(call: CallbackQuery, state: FSMContext):
     data = await state.get_data()
@@ -559,37 +551,25 @@ async def cb_wallet_pay_c2c(call: CallbackQuery, state: FSMContext):
 
     card_num = get_setting("card_number", "6037000000000000")
     card_holder = get_setting("card_holder", "تنظیم نشده")
-    exact_amt = amount + random.randint(111, 909)
-    rial_amount = exact_amt * 10
-    conn_s = sqlite3.connect(DB_PATH)
-    cur_s = conn_s.execute(
-        "INSERT INTO deposits (user_id, username, amount, receipt_file_id, status, created_at) VALUES (?, ?, ?, ?, 'pending', ?)",
-        (call.from_user.id, str(call.from_user.username or call.from_user.id), amount, f"AUTO_SMS:{exact_amt}", int(time.time()))
-    )
-    tx_id = cur_s.lastrowid
-    conn_s.commit()
-    conn_s.close()
+    rial_amount = amount * 10
 
-    pay_url = get_cf_pay_url(tx_id)
-    await state.clear()
-    btns = []
-    if pay_url:
-        btns.append([InlineKeyboardButton(text="💳 ورود به صفحه پرداخت کارت‌به‌کارت", url=pay_url)])
-    btns.append([
-        InlineKeyboardButton(text="📋 کپی مبلغ (ریال)", callback_data=f"cp_rial:{rial_amount}"),
-        InlineKeyboardButton(text="📋 کپی شماره کارت", callback_data="cp_card")
+    await state.set_state(BotFSM.wallet_wait_receipt)
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [
+            InlineKeyboardButton(text="📋 کپی مبلغ (ریال)", callback_data=f"cp_rial:{rial_amount}"),
+            InlineKeyboardButton(text="📋 کپی شماره کارت", callback_data="cp_card")
+        ],
+        [InlineKeyboardButton(text="❌ انصراف", callback_data="back_home")]
     ])
-    btns.append([InlineKeyboardButton(text="🏠 بازگشت به منوی اصلی", callback_data="back_home")])
-    kb = InlineKeyboardMarkup(inline_keyboard=btns)
     await clean_replace(
         call,
-        f"💳 <b>فاکتور پرداخت کارت‌به‌کارت #{tx_id}</b>\n"
-        f"➖ ➖ ➖ ➖ ➖\n"
-        f"💰 <b>مبلغ دقیق واریز:</b> <code>{rial_amount:,}</code> ریال ({exact_amt:,} تومان)\n"
-        f"⚠️ <i>مبلغ را دقیقاً به ریال و بدون گرد کردن واریز کنید.</i>\n\n"
-        f"💳 <b>شماره کارت:</b> <code>{card_num}</code>\n"
+        f"💳 <b>اطلاعات واریز</b>\n"
+        f"➖ ➖ ➖ ➖ ➖ ➖ ➖\n"
+        f"💸 <b>مبلغ قابل پرداخت:</b> <b>{amount:,} تومان</b> (<code>{rial_amount:,}</code> ریال)\n\n"
+        f"👇 <b>شماره کارت (جهت کپی لمس کنید):</b>\n"
+        f"<code>{card_num}</code>\n\n"
         f"👤 <b>به نام:</b> {card_holder}\n\n"
-        f"⚡ <b>تأیید کاملاً خودکار است؛ نیازی به ارسال رسید نیست.</b>",
+        f"📸 لطفاً پس از واریز، <b>عکس رسید</b> را همین‌جا ارسال کنید:",
         reply_markup=kb
     )
 
@@ -1935,17 +1915,9 @@ WantedBy=multi-user.target
         await message.answer(f"❌ خطا در تغییر توکن:\n<pre>{traceback.format_exc()[-500:]}</pre>")
 
 
-async def _run_sms():
-    app = web.Application()
-    sms_auto.setup_sms_routes(app, bot, DB_PATH, ADMIN_ID, change_balance)
-    r = web.AppRunner(app)
-    await r.setup()
-    await web.TCPSite(r, "0.0.0.0", 8088).start()
-
 async def main():
     init_db()
     asyncio.create_task(six_hour_backup_task())
-    asyncio.create_task(_run_sms())
     await dp.start_polling(bot)
 
 
@@ -2275,7 +2247,6 @@ async def _expiry_warning_worker(bot: Bot):
 @dp.startup()
 async def _on_startup_expiry_warn(bot: Bot):
     asyncio.create_task(_expiry_warning_worker(bot))
-    asyncio.create_task(_run_sms())
 
 if __name__ == "__main__":
     asyncio.run(main())
