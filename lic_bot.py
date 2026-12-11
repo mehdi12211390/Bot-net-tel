@@ -714,7 +714,7 @@ async def cb_buy_choose_type(call: CallbackQuery, state: FSMContext):
     btns = []
     for p in plans:
         price = p[3] if btype == "self" else p[4]
-        btns.append([InlineKeyboardButton(text=f"{p[1]} — {amount:,} تومان", callback_data=f"bplan:{p[0]}")])
+        btns.append([InlineKeyboardButton(text=f"{p[1]} — {price:,} تومان", callback_data=f"bplan:{p[0]}")])
     btns.append([InlineKeyboardButton(text="🏠 بازگشت به منوی اصلی", callback_data="back_home")])
 
     bal = get_balance(call.from_user.id)
