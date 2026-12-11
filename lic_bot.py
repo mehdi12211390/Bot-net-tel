@@ -1,3 +1,5 @@
+import random, sms_auto
+from aiohttp import web
 from aiogram.client.session.middlewares.base import BaseRequestMiddleware
 import aiohttp
 import base64
@@ -536,7 +538,7 @@ async def handle_wallet_amount(message: Message, state: FSMContext):
         [InlineKeyboardButton(text="❌ انصراف", callback_data="back_home")]
     ])
     await message.answer(
-        f"💵 <b>مبلغ انتخابی:</b> <b>{amount:,} تومان</b>\n\n"
+        f"💵 <b>مبلغ انتخابی:</b> <b>{exact_amt:,} تومان</b>\n\n"
         f"💳 روش پرداخت را انتخاب کنید:",
         reply_markup=kb
     )
@@ -551,7 +553,12 @@ async def cb_wallet_pay_c2c(call: CallbackQuery, state: FSMContext):
 
     card_num = get_setting("card_number", "6037000000000000")
     card_holder = get_setting("card_holder", "تنظیم نشده")
-    rial_amount = amount * 10
+    exact_amt = amount + random.randint(111, 989)
+    rial_amount = exact_amt * 10
+    conn_s = sqlite3.connect(DB_PATH)
+    conn_s.execute("INSERT INTO deposits (user_id, username, amount, receipt_file_id, status, created_at) VALUES (?, ?, ?, ?, 'pending', ?)", (call.from_user.id, str(call.from_user.username or call.from_user.id), amount, f"AUTO_SMS:{exact_amt}", int(time.time())))
+    conn_s.commit()
+    conn_s.close()
 
     await state.set_state(BotFSM.wallet_wait_receipt)
     kb = InlineKeyboardMarkup(inline_keyboard=[
@@ -565,7 +572,7 @@ async def cb_wallet_pay_c2c(call: CallbackQuery, state: FSMContext):
         call,
         f"💳 <b>اطلاعات واریز</b>\n"
         f"➖ ➖ ➖ ➖ ➖ ➖ ➖\n"
-        f"💸 <b>مبلغ قابل پرداخت:</b> <b>{amount:,} تومان</b> (<code>{rial_amount:,}</code> ریال)\n\n"
+        f"💸 <b>مبلغ قابل پرداخت:</b> <b>{exact_amt:,} تومان</b> (<code>{rial_amount:,}</code> ریال)\n\n"
         f"👇 <b>شماره کارت (جهت کپی لمس کنید):</b>\n"
         f"<code>{card_num}</code>\n\n"
         f"👤 <b>به نام:</b> {card_holder}\n\n"
@@ -604,7 +611,7 @@ async def handle_wallet_receipt_photo(message: Message, state: FSMContext):
     conn.close()
 
     await message.answer(
-        f"✅ <b>فیش شارژ کیف پول شما به مبلغ {amount:,} تومان ثبت شد!</b> (کد پیگیری: <code>#{dep_id}</code>)\n\n"
+        f"✅ <b>فیش شارژ کیف پول شما به مبلغ {exact_amt:,} تومان ثبت شد!</b> (کد پیگیری: <code>#{dep_id}</code>)\n\n"
         "⏳ پس از تایید مدیریت، موجودی حساب شما شارژ شده و پیام تایید برایتان ارسال می‌شود."
     )
     await send_clean_home(message.chat.id, uid, message.from_user)
@@ -622,7 +629,7 @@ async def handle_wallet_receipt_photo(message: Message, state: FSMContext):
             f"💸 <b>درخواست شارژ کیف پول (#{dep_id})</b>\n"
             f"➖ ➖ ➖ ➖ ➖ ➖ ➖\n"
             f"👤 <b>کاربر:</b> {uname} (<code>{uid}</code>)\n"
-            f"💰 <b>مبلغ واریزی:</b> <b>{amount:,} تومان</b>"
+            f"💰 <b>مبلغ واریزی:</b> <b>{exact_amt:,} تومان</b>"
         ),
         reply_markup=adm_kb
     )
@@ -747,7 +754,7 @@ async def cb_buy_choose_plan(call: CallbackQuery, state: FSMContext):
             call,
             f"❌ <b>موجودی کیف پول شما کافی نیست!</b>\n"
             f"➖ ➖ ➖ ➖ ➖ ➖ ➖\n"
-            f"💵 مبلغ این پلن: <b>{amount:,} تومان</b>\n"
+            f"💵 مبلغ این پلن: <b>{exact_amt:,} تومان</b>\n"
             f"💰 موجودی فعلی شما: <b>{bal:,} تومان</b>\n"
             f"📉 مبلغ کسری: <b>{need:,} تومان</b>\n\n"
             f"لطفاً ابتدا کیف پول خود را شارژ کنید:",
@@ -763,13 +770,13 @@ async def cb_buy_choose_plan(call: CallbackQuery, state: FSMContext):
     if btype == "self":
         await clean_replace(
             call,
-            f"✅ مبلغ <b>{amount:,} تومان</b> از کیف پول کسر شد (موجودی باقیمانده: {new_bal:,} تومان).\n\n"
+            f"✅ مبلغ <b>{exact_amt:,} تومان</b> از کیف پول کسر شد (موجودی باقیمانده: {new_bal:,} تومان).\n\n"
             f"🤖 <b>حالا یوزرنیم ربات خود را بفرستید:</b>\n(مثال: <code>@MyShopBot</code>)"
         )
     else:
         await clean_replace(
             call,
-            f"✅ مبلغ <b>{amount:,} تومان</b> از کیف پول کسر شد (موجودی باقیمانده: {new_bal:,} تومان).\n\n"
+            f"✅ مبلغ <b>{exact_amt:,} تومان</b> از کیف پول کسر شد (موجودی باقیمانده: {new_bal:,} تومان).\n\n"
             f"🔑 <b>حالا توکن ربات خود را که از @BotFather گرفته‌اید بفرستید:</b>"
         )
 
@@ -807,7 +814,7 @@ async def handle_setup_bot_input(message: Message, state: FSMContext):
             conn = sqlite3.connect(DB_PATH)
             conn.execute(
                 "INSERT OR REPLACE INTO issued_licenses_v3 (bot_username, admin_username, buyer_id, days, price_toman, note, created_at, expires_at, license_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (txt, buyer_user, buyer_id, days, f"{amount:,} تومان", "خرید از کیف پول (سرور شخصی)", now_ts, exp_ts, lic_token)
+                (txt, buyer_user, buyer_id, days, f"{exact_amt:,} تومان", "خرید از کیف پول (سرور شخصی)", now_ts, exp_ts, lic_token)
             )
             conn.commit()
             conn.close()
@@ -823,7 +830,7 @@ async def handle_setup_bot_input(message: Message, state: FSMContext):
                 f"🔑 <b>کد لایسنس شما:</b>\n<code>{lic_token}</code>\n\n"
                 f"📥 <b>دستور نصب روی سرور لینوکس:</b>\n<code>{INSTALL_CMD}</code>"
             )
-            await bot.send_message(ADMIN_ID, f"✅ خرید جدید از کیف پول: لایسنس {days} روزه برای <b>{txt}</b> ({amount:,} تومان)")
+            await bot.send_message(ADMIN_ID, f"✅ خرید جدید از کیف پول: لایسنس {days} روزه برای <b>{txt}</b> ({exact_amt:,} تومان)")
             await send_clean_home(message.chat.id, buyer_id, message.from_user)
         except Exception as e:
             change_balance(message.from_user.id, amount)
@@ -902,7 +909,7 @@ async def handle_setup_admin_input(message: Message, state: FSMContext):
         conn = sqlite3.connect(DB_PATH)
         conn.execute(
             "INSERT OR REPLACE INTO issued_licenses_v3 (bot_username, admin_username, buyer_id, days, price_toman, note, created_at, expires_at, license_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (b_user, f"{buyer_user} (ID:{target_adm_id})", buyer_id, days, f"{amount:,} تومان", "خرید از کیف پول (هاست‌شده)", now_ts, exp_ts, lic_token)
+            (b_user, f"{buyer_user} (ID:{target_adm_id})", buyer_id, days, f"{exact_amt:,} تومان", "خرید از کیف پول (هاست‌شده)", now_ts, exp_ts, lic_token)
         )
         conn.execute(
             "INSERT OR REPLACE INTO hosted_bots (bot_id, bot_username, bot_token, admin_id, service_name, dir_path, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -928,7 +935,7 @@ async def handle_setup_admin_input(message: Message, state: FSMContext):
         )
         await bot.send_message(
             ADMIN_ID,
-            f"🚀 ربات جدید مشتری ساخته و روشن شد ({amount:,} تومان):\n🤖 {b_user} (<code>{b_id}</code>) | مدیر: <code>{target_adm_id}</code>"
+            f"🚀 ربات جدید مشتری ساخته و روشن شد ({exact_amt:,} تومان):\n🤖 {b_user} (<code>{b_id}</code>) | مدیر: <code>{target_adm_id}</code>"
         )
         await send_clean_home(message.chat.id, buyer_id, message.from_user)
     except Exception as e:
@@ -1915,9 +1922,17 @@ WantedBy=multi-user.target
         await message.answer(f"❌ خطا در تغییر توکن:\n<pre>{traceback.format_exc()[-500:]}</pre>")
 
 
+async def _run_sms():
+    app = web.Application()
+    sms_auto.setup_sms_routes(app, bot, DB_PATH, ADMIN_ID, change_balance)
+    r = web.AppRunner(app)
+    await r.setup()
+    await web.TCPSite(r, "0.0.0.0", 8088).start()
+
 async def main():
     init_db()
     asyncio.create_task(six_hour_backup_task())
+    asyncio.create_task(_run_sms())
     await dp.start_polling(bot)
 
 
@@ -2247,6 +2262,7 @@ async def _expiry_warning_worker(bot: Bot):
 @dp.startup()
 async def _on_startup_expiry_warn(bot: Bot):
     asyncio.create_task(_expiry_warning_worker(bot))
+    asyncio.create_task(_run_sms())
 
 if __name__ == "__main__":
     asyncio.run(main())
